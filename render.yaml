@@ -22,7 +22,7 @@ services:
       - key: COOKIE_SAME_SITE
         value: lax
       - key: CORS_ORIGINS
-        value: https://restaurantos.onrender.com,https://1restaurantos1.netlify.app,http://localhost:5173
+        value: https://restaurantos-os13.onrender.com,https://1restaurantos1.netlify.app,http://localhost:5173
       - key: GOOGLE_CLIENT_ID
         value: 543056256986-3qdgp2su3umi4egfbtd72u452s9o30q2.apps.googleusercontent.com
       - key: VITE_GOOGLE_CLIENT_ID

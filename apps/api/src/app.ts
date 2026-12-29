@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -110,10 +109,7 @@ export function createApp() {
   // Serve the built frontend same-origin when present (Render single-service
   // deploy). On Netlify the static site is served separately and this folder
   // does not exist inside the function bundle, so this is a no-op there.
-  const webDist = path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    '../../web/dist',
-  );
+  const webDist = path.resolve(__dirname, '../../web/dist');
   if (fs.existsSync(path.join(webDist, 'index.html'))) {
     app.use(express.static(webDist));
     app.get('*', (req, res, next) => {
