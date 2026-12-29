@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -34,6 +37,21 @@ export function createApp() {
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' },
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'", 'https://accounts.google.com'],
+          styleSrc: ["'self'", "'unsafe-inline'", 'https://accounts.google.com'],
+          imgSrc: ["'self'", 'data:', 'https:'],
+          connectSrc: ["'self'", 'https://accounts.google.com'],
+          frameSrc: ['https://accounts.google.com'],
+          fontSrc: ["'self'", 'data:'],
+          objectSrc: ["'none'"],
+          baseUri: ["'self'"],
+          formAction: ["'self'"],
+          frameAncestors: ["'none'"],
+        },
+      },
     }),
   );
 
@@ -88,6 +106,24 @@ export function createApp() {
   app.use('/api/v1/subscriptions', subscriptionsRouter);
   app.use('/api/v1/staff', staffRouter);
   app.use('/api/v1/admin', adminRouter);
+
+  // Serve the built frontend same-origin when present (Render single-service
+  // deploy). On Netlify the static site is served separately and this folder
+  // does not exist inside the function bundle, so this is a no-op there.
+  const webDist = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '../../web/dist',
+  );
+  if (fs.existsSync(path.join(webDist, 'index.html'))) {
+    app.use(express.static(webDist));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api/')) {
+        next();
+        return;
+      }
+      res.sendFile(path.join(webDist, 'index.html'));
+    });
+  }
 
   app.use((_req, res) => {
     res.status(404).json({

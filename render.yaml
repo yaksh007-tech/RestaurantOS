@@ -1,29 +1,37 @@
+# RestaurantOS on Render: one free web service serving the API and the
+# built frontend same-origin (apps/api serves apps/web/dist when present).
+# The database is the existing external Postgres (Neon) used in production,
+# supplied via DATABASE_URL / DATABASE_URL_UNPOOLED env vars, so no Render
+# database is created and existing tenants/data carry over.
 services:
   - type: web
-    name: restaurantos-api
+    name: restaurantos
     runtime: node
-    rootDir: apps/api
-    buildCommand: npm install && npx prisma generate && npm run build
-    startCommand: npx prisma migrate deploy && npm run start
+    plan: free
+    buildCommand: npm install && npx prisma generate --schema apps/api/prisma/schema.prisma && npm run build
+    startCommand: npx prisma migrate deploy --schema apps/api/prisma/schema.prisma && node apps/api/dist/server.js
     healthCheckPath: /api/v1/health
+    autoDeploy: true
     envVars:
       - key: NODE_ENV
         value: production
+      - key: NODE_VERSION
+        value: "22"
       - key: COOKIE_SECURE
         value: "true"
       - key: COOKIE_SAME_SITE
-        value: none
-      - key: JWT_ACCESS_SECRET
-        generateValue: true
-      - key: JWT_REFRESH_SECRET
-        generateValue: true
+        value: lax
+      - key: CORS_ORIGINS
+        value: https://restaurantos.onrender.com,https://1restaurantos1.netlify.app,http://localhost:5173
       - key: GOOGLE_CLIENT_ID
-        sync: false
+        value: 543056256986-3qdgp2su3umi4egfbtd72u452s9o30q2.apps.googleusercontent.com
+      - key: VITE_GOOGLE_CLIENT_ID
+        value: 543056256986-3qdgp2su3umi4egfbtd72u452s9o30q2.apps.googleusercontent.com
       - key: DATABASE_URL
-        fromDatabase:
-          name: restaurantos-db
-          property: connectionString
-
-databases:
-  - name: restaurantos-db
-    plan: free
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false
