@@ -72,11 +72,10 @@ export const StorefrontPage: React.FC = () => {
 
   const [customerToken, setCustomerToken] = useState<string | null>(null);
   const [customerPhone, setCustomerPhone] = useState<string | null>(null);
+  const [customerName, setCustomerName] = useState<string | null>(null);
   const [tableSessionId, setTableSessionId] = useState<string | null>(null);
+  const [guestName, setGuestName] = useState('');
   const [phone, setPhone] = useState('');
-  const [otp, setOtp] = useState('');
-  const [otpSent, setOtpSent] = useState(false);
-  const [devOtp, setDevOtp] = useState<string | null>(null);
   const [cart, setCart] = useState<CartData | null>(null);
   const [myOrders, setMyOrders] = useState<CustomerOrder[]>([]);
   const [myBills, setMyBills] = useState<CustomerBill[]>([]);
@@ -158,9 +157,11 @@ export const StorefrontPage: React.FC = () => {
         const json = await res.json();
         const token = json?.data?.accessToken as string | undefined;
         const phoneNum = json?.data?.customer?.phone as string | undefined;
+        const name = json?.data?.customer?.fullName as string | undefined;
         if (!token || !active) return;
         setCustomerToken(token);
         if (phoneNum) setCustomerPhone(phoneNum);
+        if (name) setCustomerName(name);
 
         if (qrToken) {
           const joinRes = await fetch(`${API_BASE}/api/v1/sessions/join`, {
@@ -230,37 +231,32 @@ export const StorefrontPage: React.FC = () => {
       .catch(() => {});
   }, [customerToken, rating]);
 
-  const handleRequestOtp = async () => {
+  const handleStartOrdering = async () => {
     if (!branding) return;
     setStatusMsg(null);
-    const cleanedPhone = phone.replace(/[\s-]/g, '');
-    if (!/^\+?[0-9]{10,15}$/.test(cleanedPhone)) {
+    const fullName = guestName.trim();
+    if (fullName.length < 2) {
+      setStatusMsg('Please enter your name.');
+      return;
+    }
+    const cleanedPhone = phone.replace(/[\s()-]/g, '');
+    const phoneMatch = cleanedPhone.match(/^(?:\+91|91|0)?([6-9]\d{9})$/);
+    if (!phoneMatch) {
       setStatusMsg('Please enter a valid 10-digit mobile number.');
       return;
     }
+    const normalizedPhone = `+91${phoneMatch[1]}`;
     try {
-      const data = await customerFetch<{ devOtpPreview?: string }>('/api/v1/customer/auth/request-otp', {
+      const data = await customerFetch<{
+        accessToken: string;
+        customer?: { phone: string; fullName?: string | null };
+      }>('/api/v1/customer/auth/guest', {
         method: 'POST',
-        body: JSON.stringify({ restaurantSlug: branding.slug, phone: cleanedPhone }),
-      });
-      setPhone(cleanedPhone);
-      setOtpSent(true);
-      setDevOtp(data.devOtpPreview || null);
-    } catch (err) {
-      setStatusMsg(err instanceof ApiError ? err.message : 'OTP request failed');
-    }
-  };
-
-  const handleVerifyOtp = async () => {
-    if (!branding) return;
-    setStatusMsg(null);
-    try {
-      const data = await customerFetch<{ accessToken: string; customer?: { phone: string } }>('/api/v1/customer/auth/verify-otp', {
-        method: 'POST',
-        body: JSON.stringify({ restaurantSlug: branding.slug, phone, otp }),
+        body: JSON.stringify({ restaurantSlug: branding.slug, fullName, phone: normalizedPhone }),
       });
       setCustomerToken(data.accessToken);
-      setCustomerPhone(data.customer?.phone || phone);
+      setCustomerPhone(data.customer?.phone || normalizedPhone);
+      setCustomerName(data.customer?.fullName || fullName);
 
       if (qrToken) {
         const res = await fetch(`${API_BASE}/api/v1/sessions/join`, {
@@ -284,9 +280,9 @@ export const StorefrontPage: React.FC = () => {
           }
         }
       }
-      setStatusMsg('Mobile verified! Add items to your cart and place your order.');
+      setStatusMsg('You are all set. Add items to your cart and place your order.');
     } catch (err) {
-      setStatusMsg(err instanceof ApiError ? err.message : 'Verification failed');
+      setStatusMsg(err instanceof ApiError ? err.message : 'Could not start your session. Please try again.');
     }
   };
 
@@ -317,7 +313,7 @@ export const StorefrontPage: React.FC = () => {
 
   const handleAddToCart = async (productId: string) => {
     if (!customerToken) {
-      setStatusMsg('Verify your mobile number first to order.');
+      setStatusMsg('Please enter your name and mobile number to start ordering.');
       return;
     }
     const sid = await ensureTableSession(customerToken);
@@ -413,13 +409,12 @@ export const StorefrontPage: React.FC = () => {
     }
     setCustomerToken(null);
     setCustomerPhone(null);
+    setCustomerName(null);
     setTableSessionId(null);
     setCart(null);
     setMyOrders([]);
     setMyBills([]);
-    setOtpSent(false);
-    setOtp('');
-    setStatusMsg('Signed out. You can verify another mobile number.');
+    setStatusMsg('Signed out. Enter your name and mobile number to order again.');
   };
 
   if (contextQuery.isLoading) {
@@ -468,19 +463,19 @@ export const StorefrontPage: React.FC = () => {
               {contextQuery.data?.tableNumber && (
                 <p className="text-xs opacity-90">
                   Table {contextQuery.data.tableNumber}
-                  {customerPhone ? ` • Signed in (${customerPhone})` : ''}
+                  {customerName ? ` • ${customerName}` : customerPhone ? ` • ${customerPhone}` : ''}
                 </p>
               )}
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {customerPhone && (
+            {customerToken && (
               <button
                 type="button"
                 onClick={handleCustomerLogout}
                 className="rounded-md bg-white/15 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-white/25"
               >
-                Switch Number
+                Switch Guest
               </button>
             )}
             <Badge tone={branding.status === 'ACTIVE' ? 'success' : 'warning'}>{branding.status}</Badge>
@@ -497,34 +492,36 @@ export const StorefrontPage: React.FC = () => {
 
         {!customerToken && (
           <Card className="p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-slate-900">Verify Mobile to Order</h2>
-            <div className="flex gap-2">
-              <Input
-                placeholder="+919876543210"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="flex-1"
-              />
-              <Button size="sm" onClick={handleRequestOtp}>
-                Send OTP
-              </Button>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">Your details</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Enter your name and mobile number to place your order at this table.
+              </p>
             </div>
-            {otpSent && (
-              <div className="space-y-2">
-                {devOtp && <p className="text-[11px] text-amber-700">OTP: {devOtp}</p>}
-                <div className="flex gap-2">
-                  <Input
-                    placeholder="6-digit OTP"
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value)}
-                    className="flex-1"
-                  />
-                  <Button size="sm" onClick={handleVerifyOtp}>
-                    Verify
-                  </Button>
-                </div>
-              </div>
-            )}
+            <Input
+              label="Name"
+              name="guestName"
+              placeholder="Your name"
+              autoComplete="name"
+              value={guestName}
+              onChange={(e) => setGuestName(e.target.value)}
+            />
+            <Input
+              label="Mobile number"
+              name="guestPhone"
+              placeholder="98765 43210"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleStartOrdering();
+              }}
+            />
+            <Button className="w-full" onClick={handleStartOrdering}>
+              Start ordering
+            </Button>
           </Card>
         )}
 

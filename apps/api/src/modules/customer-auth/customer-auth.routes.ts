@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../db/prisma.js';
@@ -9,14 +8,37 @@ import { NotFoundError, UnauthorizedError, ValidationError } from '../../utils/e
 
 export const customerAuthRouter = Router();
 
-const requestOtpSchema = z.object({
+const guestSessionSchema = z.object({
   restaurantSlug: z.string().trim().toLowerCase().min(2),
-  phone: z.string().trim().regex(/^\+?[0-9]{10,15}$/, 'Valid mobile number required'),
+  fullName: z.string().trim().min(2, 'Please enter your name').max(150),
+  phone: z.string().trim().min(10).max(20),
 });
 
-customerAuthRouter.post('/request-otp', async (req: Request, res: Response, next: NextFunction) => {
+/**
+ * Normalizes an Indian mobile number to +91XXXXXXXXXX.
+ * Accepts 9876543210, 09876543210, 919876543210 and +919876543210,
+ * with optional spaces or hyphens. Returns null for anything else.
+ */
+function normalizeIndianMobile(raw: string): string | null {
+  const cleaned = raw.replace(/[\s()-]/g, '');
+  const match = cleaned.match(/^(?:\+91|91|0)?([6-9]\d{9})$/);
+  return match ? `+91${match[1]}` : null;
+}
+
+/**
+ * Starts a guest ordering session from the guest's name and mobile number.
+ * The table QR token (validated when joining a table session) is the
+ * proof that the guest is seated at the table, so no verification code
+ * is required to order.
+ */
+customerAuthRouter.post('/guest', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { restaurantSlug, phone } = requestOtpSchema.parse(req.body);
+    const { restaurantSlug, fullName, phone } = guestSessionSchema.parse(req.body);
+    const normalizedPhone = normalizeIndianMobile(phone);
+    if (!normalizedPhone) {
+      throw new ValidationError('Please enter a valid 10-digit mobile number.');
+    }
+
     const restaurant = await prisma.restaurant.findUnique({
       where: { slug: restaurantSlug },
       select: { id: true, status: true },
@@ -25,103 +47,36 @@ customerAuthRouter.post('/request-otp', async (req: Request, res: Response, next
       throw new NotFoundError('Restaurant not found');
     }
 
-    // Generate 6-digit OTP; never log OTP in production
-    const otp = crypto.randomInt(100000, 999999).toString();
-    const otpHash = sha256(`${restaurant.id}:${phone}:${otp}`);
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
-
-    await prisma.otpVerification.create({
-      data: {
-        restaurantId: restaurant.id,
-        target: phone,
-        purpose: 'CUSTOMER_LOGIN',
-        otpHash,
-        expiresAt,
-      },
-    });
-
-    // In development/test, return devOtpPreview so staging/automated tests can verify without SMS gateway
-    res.json({
-      success: true,
-      data: {
-        message: 'OTP sent to mobile number',
-        expiresInSeconds: 300,
-        ...(env.NODE_ENV !== 'production' ? { devOtpPreview: otp } : {}),
-      },
-    });
-  } catch (err) {
-    next(err);
-  }
-});
-
-const verifyOtpSchema = z.object({
-  restaurantSlug: z.string().trim().toLowerCase().min(2),
-  phone: z.string().trim().regex(/^\+?[0-9]{10,15}$/),
-  otp: z.string().trim().length(6),
-  fullName: z.string().trim().min(1).max(150).optional(),
-});
-
-customerAuthRouter.post('/verify-otp', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { restaurantSlug, phone, otp, fullName } = verifyOtpSchema.parse(req.body);
-    const restaurant = await prisma.restaurant.findUnique({
-      where: { slug: restaurantSlug },
-      select: { id: true, status: true },
-    });
-    if (!restaurant || restaurant.status === 'SUSPENDED') {
-      throw new NotFoundError('Restaurant not found');
-    }
-
-    const latestOtp = await prisma.otpVerification.findFirst({
+    const nationalNumber = normalizedPhone.slice(3);
+    // Reuse an existing customer record even if the number was stored in
+    // a different format previously, so order history stays attached.
+    const existingCustomer = await prisma.customer.findFirst({
       where: {
         restaurantId: restaurant.id,
-        target: phone,
-        purpose: 'CUSTOMER_LOGIN',
-        verifiedAt: null,
+        phone: {
+          in: [normalizedPhone, nationalNumber, `91${nationalNumber}`, `0${nationalNumber}`],
+        },
       },
-      orderBy: { createdAt: 'desc' },
     });
-
-    if (!latestOtp || latestOtp.expiresAt < new Date()) {
-      throw new UnauthorizedError('OTP expired or not requested');
-    }
-
-    if (latestOtp.attempts >= latestOtp.maxAttempts) {
-      throw new ValidationError('Maximum OTP attempts exceeded. Request a new OTP.');
-    }
-
-    const expectedHash = sha256(`${restaurant.id}:${phone}:${otp}`);
-    if (latestOtp.otpHash !== expectedHash) {
-      await prisma.otpVerification.update({
-        where: { id: latestOtp.id },
-        data: { attempts: { increment: 1 } },
-      });
-      throw new UnauthorizedError('Invalid OTP');
-    }
 
     const refreshToken = generateOpaqueToken(32);
     const refreshTokenHash = sha256(refreshToken);
     const sessionExpires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
     const { customer, session } = await prisma.$transaction(async (tx) => {
-      await tx.otpVerification.update({
-        where: { id: latestOtp.id },
-        data: { verifiedAt: new Date() },
-      });
-
-      const cust = await tx.customer.upsert({
-        where: { restaurantId_phone: { restaurantId: restaurant.id, phone } },
-        update: {
-          phoneVerified: true,
-          ...(fullName ? { fullName } : {}),
-        },
-        create: {
-          restaurantId: restaurant.id,
-          phone,
-          fullName,
-          phoneVerified: true,
-        },
-      });
+      const cust = existingCustomer
+        ? await tx.customer.update({
+            where: { id: existingCustomer.id },
+            data: { fullName },
+          })
+        : await tx.customer.create({
+            data: {
+              restaurantId: restaurant.id,
+              phone: normalizedPhone,
+              fullName,
+              phoneVerified: false,
+            },
+          });
 
       const sess = await tx.customerSession.create({
         data: {
