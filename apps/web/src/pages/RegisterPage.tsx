@@ -113,9 +113,6 @@ const GoogleRegisterFormView: React.FC = () => {
             {serverError}
           </div>
         )}
-        <p className="text-center text-sm text-slate-500">
-          We verify your email with Google, so fake emails can't create workspaces.
-        </p>
         <GoogleSignInButton
           text="signup_with"
           onCredential={onGoogleCredential}
