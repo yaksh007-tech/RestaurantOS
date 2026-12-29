@@ -54,7 +54,7 @@ export const OrdersKdsTab: React.FC<{ mode: 'orders' | 'kds' }> = ({ mode }) => 
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-slate-900">Kitchen Display System (Live)</h2>
-          <span className="text-xs text-slate-500">Auto-refreshes every 5s</span>
+          <span className="text-xs text-slate-500">Updates automatically</span>
         </div>
         {orders.length === 0 ? (
           <Card className="p-8 text-center text-xs text-slate-500">No active kitchen tickets.</Card>

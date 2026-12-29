@@ -158,7 +158,7 @@ export const LoginPage: React.FC = () => {
         <p className="text-center text-xs text-slate-500">
           New restaurant on RestaurantOS?{' '}
           <Link to="/register" className="font-medium text-slate-900 hover:underline">
-            Create your tenant workspace
+            Create your workspace
           </Link>
         </p>
       </div>

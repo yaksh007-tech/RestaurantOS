@@ -245,7 +245,7 @@ export const DashboardPage: React.FC = () => {
                           required
                         />
                         <Input
-                          label="Password (min 8 chars)"
+                          label="Password (minimum 8 characters)"
                           type="password"
                           minLength={8}
                           placeholder="Min 8 characters"

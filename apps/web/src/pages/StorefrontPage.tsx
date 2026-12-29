@@ -293,7 +293,7 @@ export const StorefrontPage: React.FC = () => {
   const ensureTableSession = async (token: string): Promise<string | null> => {
     if (tableSessionId) return tableSessionId;
     if (!qrToken) {
-      setStatusMsg('Scan a table QR code (/q/...) to start a dining table session.');
+      setStatusMsg('Scan the QR code on your table to start ordering.');
       return null;
     }
     const res = await fetch(`${API_BASE}/api/v1/sessions/join`, {
