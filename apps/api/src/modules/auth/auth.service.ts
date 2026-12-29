@@ -8,8 +8,9 @@ import {
   slugify,
   verifyPassword,
 } from '../../utils/crypto.js';
-import { ConflictError, ForbiddenError, UnauthorizedError } from '../../utils/errors.js';
-import type { LoginInput, RegisterInput } from './auth.schema.js';
+import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from '../../utils/errors.js';
+import type { GoogleRegisterInput, LoginInput, RegisterInput } from './auth.schema.js';
+import { verifyGoogleIdToken } from './googleAuth.js';
 
 export interface SessionTokens {
   accessToken: string;
@@ -330,4 +331,115 @@ export async function logoutSession(sessionId: string): Promise<void> {
     where: { id: sessionId, revokedAt: null },
     data: { revokedAt: new Date() },
   });
+}
+
+/**
+ * Google sign-in for an existing account. The email comes from the verified
+ * Google ID token (never typed by the user) and is matched to the existing
+ * user record, so owners/staff keep their restaurant membership and role.
+ */
+export async function loginWithGoogle(credential: string, meta: { ip?: string; ua?: string }) {
+  const profile = await verifyGoogleIdToken(credential);
+
+  const user = await prisma.user.findUnique({
+    where: { email: profile.email },
+    include: {
+      restaurantUsers: {
+        where: { status: 'ACTIVE' },
+        include: {
+          restaurant: { select: { id: true, name: true, slug: true, status: true } },
+          role: { select: { code: true, name: true } },
+        },
+      },
+    },
+  });
+
+  if (!user) {
+    throw new NotFoundError(
+      'No RestaurantOS account exists for this Google email yet. Create your workspace first.',
+    );
+  }
+
+  if (!user.isActive) {
+    throw new ForbiddenError('Account is deactivated');
+  }
+
+  const selectedMembership = user.restaurantUsers[0] ?? null;
+  if (selectedMembership && selectedMembership.restaurant.status === 'SUSPENDED') {
+    throw new ForbiddenError('Restaurant account is suspended');
+  }
+
+  const refreshToken = generateOpaqueToken(48);
+  const refreshTokenHash = sha256(refreshToken);
+  const expiresAt = getRefreshExpiry();
+
+  const session = await prisma.userSession.create({
+    data: {
+      userId: user.id,
+      refreshTokenHash,
+      ipAddress: meta.ip,
+      userAgent: meta.ua,
+      expiresAt,
+    },
+  });
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { lastLoginAt: new Date(), emailVerified: true },
+  });
+
+  const accessToken = signAccessToken({
+    sub: user.id,
+    sid: session.id,
+    restaurantId: selectedMembership ? selectedMembership.restaurantId : null,
+    roleCode: selectedMembership ? selectedMembership.role.code : null,
+    isSuperAdmin: user.isSuperAdmin,
+  });
+
+  return {
+    user: {
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      isSuperAdmin: user.isSuperAdmin,
+    },
+    restaurant: selectedMembership ? selectedMembership.restaurant : null,
+    tokens: {
+      accessToken,
+      refreshToken,
+      expiresAt,
+    },
+  };
+}
+
+/**
+ * Google-verified workspace registration. Email and identity come from the
+ * verified Google ID token, so a fake email cannot create a workspace.
+ * The account gets an unusable random password; sign-in is via Google
+ * (email/password login remains available to pre-existing staff/admin).
+ */
+export async function registerOwnerWithGoogle(
+  input: GoogleRegisterInput,
+  meta: { ip?: string; ua?: string },
+) {
+  const profile = await verifyGoogleIdToken(input.credential);
+
+  const result = await registerOwner(
+    {
+      fullName: input.fullName || profile.name || profile.email.split('@')[0],
+      email: profile.email,
+      phone: input.phone,
+      password: generateOpaqueToken(32),
+      restaurantName: input.restaurantName,
+      restaurantSlug: input.restaurantSlug,
+    },
+    meta,
+  );
+
+  await prisma.user.update({
+    where: { id: result.user.id },
+    data: { emailVerified: true },
+  });
+
+  return result;
 }

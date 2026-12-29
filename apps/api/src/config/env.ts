@@ -29,6 +29,9 @@ const envSchema = z.object({
     .optional()
     .transform((v) => v === 'true'),
   COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+  // Google OAuth client ID(s), comma-separated. Public identifier, not a secret.
+  // Empty disables Google sign-in endpoints (503) until configured.
+  GOOGLE_CLIENT_ID: z.string().optional().default(''),
 });
 
 const parsed = envSchema.safeParse(process.env);

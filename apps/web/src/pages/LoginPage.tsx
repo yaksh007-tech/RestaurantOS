@@ -9,6 +9,7 @@ import { useAuthStore, type ActiveRestaurant, type AuthUser } from '../stores/au
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Card } from '../components/ui/Card';
+import { GoogleSignInButton, GOOGLE_CLIENT_ID } from '../components/GoogleSignInButton';
 
 const loginSchema = z.object({
   email: z.string().email('Enter a valid email address'),
@@ -21,6 +22,7 @@ export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const setSession = useAuthStore((s) => s.setSession);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [googleBusy, setGoogleBusy] = useState(false);
 
   const {
     register,
@@ -29,6 +31,26 @@ export const LoginPage: React.FC = () => {
   } = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
   });
+
+  const completeSignIn = async (accessToken: string) => {
+    useAuthStore.getState().setAccessToken(accessToken);
+    const me = await apiFetch<{
+      user: AuthUser;
+      activeRestaurant: ActiveRestaurant | null;
+    }>('/api/v1/auth/me');
+
+    setSession({
+      accessToken,
+      user: me.user,
+      activeRestaurant: me.activeRestaurant,
+    });
+
+    if (me.user.isSuperAdmin && !me.activeRestaurant) {
+      navigate('/admin');
+    } else {
+      navigate('/dashboard');
+    }
+  };
 
   const onSubmit = async (values: LoginForm) => {
     setServerError(null);
@@ -41,25 +63,29 @@ export const LoginPage: React.FC = () => {
         body: JSON.stringify(values),
       });
 
-      useAuthStore.getState().setAccessToken(loginData.accessToken);
-      const me = await apiFetch<{
-        user: AuthUser;
-        activeRestaurant: ActiveRestaurant | null;
-      }>('/api/v1/auth/me');
-
-      setSession({
-        accessToken: loginData.accessToken,
-        user: me.user,
-        activeRestaurant: me.activeRestaurant,
-      });
-
-      if (me.user.isSuperAdmin && !me.activeRestaurant) {
-        navigate('/admin');
-      } else {
-        navigate('/dashboard');
-      }
+      await completeSignIn(loginData.accessToken);
     } catch (err) {
       setServerError(err instanceof ApiError ? err.message : 'Unable to sign in');
+    }
+  };
+
+  const onGoogleCredential = async (credential: string) => {
+    setServerError(null);
+    setGoogleBusy(true);
+    try {
+      const loginData = await apiFetch<{
+        accessToken: string;
+        user: AuthUser;
+      }>('/api/v1/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({ credential }),
+      });
+
+      await completeSignIn(loginData.accessToken);
+    } catch (err) {
+      setServerError(err instanceof ApiError ? err.message : 'Unable to sign in with Google');
+    } finally {
+      setGoogleBusy(false);
     }
   };
 
@@ -79,13 +105,33 @@ export const LoginPage: React.FC = () => {
         </div>
 
         <Card className="p-6">
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-            {serverError && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-                {serverError}
-              </div>
-            )}
+          {serverError && (
+            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              {serverError}
+            </div>
+          )}
 
+          {GOOGLE_CLIENT_ID && (
+            <>
+              <GoogleSignInButton
+                text="signin_with"
+                onCredential={onGoogleCredential}
+                onError={setServerError}
+              />
+              {googleBusy && (
+                <p className="mt-2 text-center text-xs text-slate-500">Verifying with Google…</p>
+              )}
+              <div className="my-4 flex items-center gap-3">
+                <div className="h-px flex-1 bg-slate-200" />
+                <span className="text-[11px] uppercase tracking-wide text-slate-400">
+                  or staff / admin email
+                </span>
+                <div className="h-px flex-1 bg-slate-200" />
+              </div>
+            </>
+          )}
+
+          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <Input
               label="Work Email"
               type="email"

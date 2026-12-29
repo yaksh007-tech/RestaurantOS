@@ -3,8 +3,15 @@ import { env } from '../../config/env.js';
 import { prisma } from '../../db/prisma.js';
 import { authenticate } from '../../middleware/auth.js';
 import { UnauthorizedError } from '../../utils/errors.js';
-import { loginSchema, registerSchema } from './auth.schema.js';
-import { loginUser, logoutSession, refreshSession, registerOwner } from './auth.service.js';
+import { googleLoginSchema, googleRegisterSchema, loginSchema, registerSchema } from './auth.schema.js';
+import {
+  loginUser,
+  loginWithGoogle,
+  logoutSession,
+  refreshSession,
+  registerOwner,
+  registerOwnerWithGoogle,
+} from './auth.service.js';
 
 export const authRouter = Router();
 
@@ -54,6 +61,52 @@ authRouter.post('/login', async (req: Request, res: Response, next: NextFunction
     setRefreshCookie(res, result.tokens.refreshToken, result.tokens.expiresAt);
 
     res.json({
+      success: true,
+      data: {
+        user: result.user,
+        restaurant: result.restaurant,
+        accessToken: result.tokens.accessToken,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post('/google', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { credential } = googleLoginSchema.parse(req.body);
+    const result = await loginWithGoogle(credential, {
+      ip: req.ip,
+      ua: req.get('user-agent'),
+    });
+
+    setRefreshCookie(res, result.tokens.refreshToken, result.tokens.expiresAt);
+
+    res.json({
+      success: true,
+      data: {
+        user: result.user,
+        restaurant: result.restaurant,
+        accessToken: result.tokens.accessToken,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post('/google/register', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const input = googleRegisterSchema.parse(req.body);
+    const result = await registerOwnerWithGoogle(input, {
+      ip: req.ip,
+      ua: req.get('user-agent'),
+    });
+
+    setRefreshCookie(res, result.tokens.refreshToken, result.tokens.expiresAt);
+
+    res.status(201).json({
       success: true,
       data: {
         user: result.user,
