@@ -1,5 +1,5 @@
 *{box-sizing:border-box}
-body{margin:0;font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;background:#f8fafc;color:#0f172a;line-height:1.65}
+body:has(>.policy){margin:0;font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;background:#f8fafc;color:#0f172a;line-height:1.65}
 .policy{max-width:760px;margin:0 auto;padding:40px 20px 56px}
 .policy-brand a{color:#b45309;text-decoration:none;font-weight:700;letter-spacing:.04em}
 .policy h1{font-size:2rem;line-height:1.2;margin:.4em 0 .2em}
@@ -8,7 +8,7 @@ body{margin:0;font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
 .policy-date{color:#64748b;font-size:.92rem}
 .policy a{color:#b45309}
 .policy-footer{display:flex;flex-wrap:wrap;gap:18px;border-top:1px solid #e2e8f0;margin-top:40px;padding-top:20px}
-.site-legal-footer{display:flex;flex-wrap:wrap;gap:8px 22px;justify-content:center;align-items:center;padding:18px 16px;background:#f8fafc;color:#64748b;font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;font-size:.9rem;border-top:1px solid #e2e8f0;text-align:center}
-.site-legal-footer a{color:#b45309;text-decoration:none}
-.site-legal-footer a:hover{text-decoration:underline}
+.site-legal-footer{display:flex;flex-wrap:wrap;gap:6px 18px;justify-content:center;align-items:center;padding:14px 16px 20px;background:#f8fafc;color:#94a3b8;font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;line-height:1.5;text-align:center}
+.site-legal-footer a{color:#94a3b8;text-decoration:none;transition:color .2s ease}
+.site-legal-footer a:hover{color:#b45309}
 @media (max-width:600px){.policy{padding:28px 16px 44px}.policy h1{font-size:1.6rem}}
