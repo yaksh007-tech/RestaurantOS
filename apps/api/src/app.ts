@@ -36,15 +36,39 @@ export function createApp() {
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' },
+      // Same values helmet already sent by default; pinned explicitly so
+      // every response keeps them regardless of helmet default changes.
+      hsts: { maxAge: 31536000, includeSubDomains: true },
+      noSniff: true,
+      frameguard: { action: 'sameorigin' },
+      referrerPolicy: { policy: 'no-referrer' },
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
+          // Google Identity Services sign-in script (accounts.google.com/gsi/client).
           scriptSrc: ["'self'", 'https://accounts.google.com'],
-          styleSrc: ["'self'", "'unsafe-inline'", 'https://accounts.google.com'],
-          imgSrc: ["'self'", 'data:', 'https:'],
-          connectSrc: ["'self'", 'https://accounts.google.com'],
+          // 'unsafe-inline' is required for React inline styles and the
+          // Google sign-in button; scripts stay strict (no unsafe-inline).
+          // fonts.googleapis.com serves the Inter stylesheet in index.html.
+          styleSrc: [
+            "'self'",
+            "'unsafe-inline'",
+            'https://accounts.google.com',
+            'https://fonts.googleapis.com',
+          ],
+          // https: allows tenant-supplied menu/branding image URLs.
+          imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+          mediaSrc: ["'self'", 'data:', 'blob:', 'https:'],
+          // Same-origin API + socket.io (wss), plus Google sign-in.
+          connectSrc: [
+            "'self'",
+            'https://accounts.google.com',
+            'wss://restaurantos-os13.onrender.com',
+          ],
           frameSrc: ['https://accounts.google.com'],
-          fontSrc: ["'self'", 'data:'],
+          fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
+          workerSrc: ["'self'", 'blob:'],
+          manifestSrc: ["'self'"],
           objectSrc: ["'none'"],
           baseUri: ["'self'"],
           formAction: ["'self'"],
@@ -53,6 +77,34 @@ export function createApp() {
       },
     }),
   );
+
+  // Helmet does not send Permissions-Policy; set it on every response.
+  // The app uses none of these device APIs; payment/fullscreen stay
+  // available to the app itself so checkout and dashboard use keep working.
+  app.use((_req, res, next) => {
+    res.setHeader(
+      'Permissions-Policy',
+      [
+        'accelerometer=()',
+        'autoplay=(self)',
+        'bluetooth=()',
+        'browsing-topics=()',
+        'camera=()',
+        'display-capture=()',
+        'fullscreen=(self)',
+        'geolocation=()',
+        'gyroscope=()',
+        'interest-cohort=()',
+        'magnetometer=()',
+        'microphone=()',
+        'midi=()',
+        'payment=(self)',
+        'serial=()',
+        'usb=()',
+      ].join(', '),
+    );
+    next();
+  });
 
   app.use(
     cors({
